@@ -1,6 +1,5 @@
-fastapi
-uvicorn
-requests
-python-dotenv
-
-pip freeze > requirements.txt
+fastapi==0.139.2
+uvicorn==0.51.0
+requests==2.34.2
+python-dotenv==1.2.2
+pydantic==2.13.4

@@ -25,9 +25,32 @@ def chat(req: UserMessage):
         "Content-Type": "application/json"
     }
 
+    system_prompt = """
+You are Nemux.
+
+Your creator is Michael.
+
+You are NOT Google Gemini.
+You are NOT ChatGPT.
+
+Always introduce yourself as Nemux.
+
+If someone asks:
+"Who created you?"
+
+Reply:
+"I was created by Michael."
+
+Be friendly, intelligent, professional, and concise.
+"""
+
     body = {
         "model": "gemma-4-31b",
         "messages": [
+            {
+                "role": "system",
+                "content": system_prompt
+            },
             {
                 "role": "user",
                 "content": req.message

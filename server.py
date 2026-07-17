@@ -10,52 +10,55 @@ app = FastAPI()
 
 API_KEY = os.getenv("CEREBRAS_API_KEY")
 
+SYSTEM_PROMPT = """
+You are Nemux.
+
+Creator: Michael.
+
+You are a friendly AI assistant.
+
+Always introduce yourself as Nemux.
+
+Never claim to be ChatGPT.
+
+If someone asks who created you,
+answer Michael.
+"""
+
+conversation = [
+    {
+        "role": "system",
+        "content": SYSTEM_PROMPT
+    }
+]
+
 class UserMessage(BaseModel):
     message: str
+
 
 @app.get("/")
 def home():
     return {"status": "Nemux Backend Online"}
 
+
 @app.post("/chat")
 def chat(req: UserMessage):
+
+    conversation.append(
+        {
+            "role": "user",
+            "content": req.message
+        }
+    )
 
     headers = {
         "Authorization": f"Bearer {API_KEY}",
         "Content-Type": "application/json"
     }
 
-    system_prompt = """
-You are Nemux.
-
-Your creator is Michael.
-
-You are NOT Google Gemini.
-You are NOT ChatGPT.
-
-Always introduce yourself as Nemux.
-
-If someone asks:
-"Who created you?"
-
-Reply:
-"I was created by Michael."
-
-Be friendly, intelligent, professional, and concise.
-"""
-
     body = {
         "model": "gemma-4-31b",
-        "messages": [
-            {
-                "role": "system",
-                "content": system_prompt
-            },
-            {
-                "role": "user",
-                "content": req.message
-            }
-        ]
+        "messages": conversation
     }
 
     response = requests.post(
@@ -65,4 +68,17 @@ Be friendly, intelligent, professional, and concise.
         timeout=60
     )
 
-    return response.json()
+    result = response.json()
+
+    if "choices" in result:
+
+        reply = result["choices"][0]["message"]["content"]
+
+        conversation.append(
+            {
+                "role": "assistant",
+                "content": reply
+            }
+        )
+
+    return result

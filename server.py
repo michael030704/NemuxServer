@@ -3,7 +3,20 @@ from pydantic import BaseModel
 from dotenv import load_dotenv
 import requests
 import os
+import firebase_admin
+from firebase_admin import credentials
+from firebase_admin import firestore
 
+# -----------------------------
+# Firebase
+# -----------------------------
+cred = credentials.Certificate("serviceAccountKey.json")
+firebase_admin.initialize_app(cred)
+db = firestore.client()
+
+# -----------------------------
+# Environment
+# -----------------------------
 load_dotenv()
 
 app = FastAPI()
@@ -25,14 +38,11 @@ If someone asks who created you,
 answer Michael.
 """
 
-conversation = [
-    {
-        "role": "system",
-        "content": SYSTEM_PROMPT
-    }
-]
-
+# -----------------------------
+# Request Model
+# -----------------------------
 class UserMessage(BaseModel):
+    userId: str
     message: str
 
 
@@ -44,12 +54,41 @@ def home():
 @app.post("/chat")
 def chat(req: UserMessage):
 
-    conversation.append(
-        {
-            "role": "user",
-            "content": req.message
-        }
+    # Firestore location
+    history_ref = (
+        db.collection("users")
+        .document(req.userId)
+        .collection("history")
     )
+
+    # Save user's message
+    history_ref.add({
+        "role": "user",
+        "text": req.message,
+        "timestamp": firestore.SERVER_TIMESTAMP
+    })
+
+    # Load last 20 messages
+    docs = (
+        history_ref
+        .order_by("timestamp")
+        .limit_to_last(20)
+        .stream()
+    )
+
+    messages = [
+        {
+            "role": "system",
+            "content": SYSTEM_PROMPT
+        }
+    ]
+
+    for doc in docs:
+        data = doc.to_dict()
+        messages.append({
+            "role": data["role"],
+            "content": data["text"]
+        })
 
     headers = {
         "Authorization": f"Bearer {API_KEY}",
@@ -58,7 +97,7 @@ def chat(req: UserMessage):
 
     body = {
         "model": "gemma-4-31b",
-        "messages": conversation
+        "messages": messages
     }
 
     response = requests.post(
@@ -74,11 +113,11 @@ def chat(req: UserMessage):
 
         reply = result["choices"][0]["message"]["content"]
 
-        conversation.append(
-            {
-                "role": "assistant",
-                "content": reply
-            }
-        )
+        # Save AI reply
+        history_ref.add({
+            "role": "assistant",
+            "text": reply,
+            "timestamp": firestore.SERVER_TIMESTAMP
+        })
 
     return result

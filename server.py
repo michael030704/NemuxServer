@@ -1,12 +1,12 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from dotenv import load_dotenv
 import requests
 import os
 import firebase_admin
 import json
-from firebase_admin import credentials
-from firebase_admin import firestore
+from firebase_admin import credentials, firestore
+
 # -----------------------------
 # Firebase
 # -----------------------------
@@ -16,7 +16,8 @@ firebase_config = json.loads(
 
 cred = credentials.Certificate(firebase_config)
 
-firebase_admin.initialize_app(cred)
+if not firebase_admin._apps:
+    firebase_admin.initialize_app(cred)
 
 db = firestore.client()
 
@@ -28,7 +29,8 @@ load_dotenv()
 app = FastAPI()
 
 API_KEY = os.getenv("CEREBRAS_API_KEY")
-print("API_KEY FOUND:", API_KEY is not None)
+
+print("API KEY FOUND:", API_KEY is not None)
 
 SYSTEM_PROMPT = """
 You are Nemux.
@@ -76,29 +78,34 @@ def home():
 @app.post("/chat")
 def chat(req: UserMessage):
 
-    # Firestore location
+    print("\n==============================")
+    print("NEW REQUEST")
+    print("==============================")
+    print("User:", req.userId)
+    print("Message:", req.message)
+
     history_ref = (
         db.collection("users")
         .document(req.userId)
         .collection("history")
     )
 
-    # Save user's message
+    # Save user message
     history_ref.add({
         "role": "user",
         "text": req.message,
         "timestamp": firestore.SERVER_TIMESTAMP
     })
 
-    # Load last 20 messages
+    # Get last 20 messages
     docs = (
-    history_ref
-    .order_by(
-        "timestamp",
-        direction=firestore.Query.DESCENDING
-    )
-    .limit(20)
-    .get()
+        history_ref
+        .order_by(
+            "timestamp",
+            direction=firestore.Query.DESCENDING
+        )
+        .limit(20)
+        .get()
     )
 
     messages = [
@@ -108,12 +115,17 @@ def chat(req: UserMessage):
         }
     ]
 
-    for doc in docs:
+    # Oldest -> Newest
+    for doc in reversed(docs):
         data = doc.to_dict()
+
         messages.append({
             "role": data["role"],
             "content": data["text"]
         })
+
+    print("\n===== MESSAGES SENT TO CEREBRAS =====")
+    print(json.dumps(messages, indent=2))
 
     headers = {
         "Authorization": f"Bearer {API_KEY}",
@@ -125,24 +137,47 @@ def chat(req: UserMessage):
         "messages": messages
     }
 
-    response = requests.post(
-        "https://api.cerebras.ai/v1/chat/completions",
-        headers=headers,
-        json=body,
-        timeout=60
-    )
+    try:
 
-    result = response.json()
+        response = requests.post(
+            "https://api.cerebras.ai/v1/chat/completions",
+            headers=headers,
+            json=body,
+            timeout=60
+        )
 
-    if "choices" in result:
+        print("\n===== STATUS =====")
+        print(response.status_code)
+
+        print("\n===== RAW RESPONSE =====")
+        print(response.text)
+
+        response.raise_for_status()
+
+        result = response.json()
+
+        print("\n===== JSON RESPONSE =====")
+        print(json.dumps(result, indent=2))
+
+        if "choices" not in result:
+            raise HTTPException(
+                status_code=500,
+                detail="No choices returned from Cerebras."
+            )
 
         reply = result["choices"][0]["message"]["content"]
 
-        # Save AI reply
         history_ref.add({
             "role": "assistant",
             "text": reply,
             "timestamp": firestore.SERVER_TIMESTAMP
         })
 
-    return result
+        return result
+
+    except requests.exceptions.RequestException as e:
+        print("REQUEST ERROR:", e)
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )

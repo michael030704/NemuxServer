@@ -4,14 +4,20 @@ from dotenv import load_dotenv
 import requests
 import os
 import firebase_admin
+import json
 from firebase_admin import credentials
 from firebase_admin import firestore
-
 # -----------------------------
 # Firebase
 # -----------------------------
-cred = credentials.Certificate("serviceAccountKey.json")
+firebase_config = json.loads(
+    os.environ["FIREBASE_SERVICE_ACCOUNT"]
+)
+
+cred = credentials.Certificate(firebase_config)
+
 firebase_admin.initialize_app(cred)
+
 db = firestore.client()
 
 # -----------------------------

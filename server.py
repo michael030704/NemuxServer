@@ -28,6 +28,7 @@ load_dotenv()
 app = FastAPI()
 
 API_KEY = os.getenv("CEREBRAS_API_KEY")
+print("API_KEY FOUND:", API_KEY is not None)
 
 SYSTEM_PROMPT = """
 You are Nemux.
@@ -91,10 +92,13 @@ def chat(req: UserMessage):
 
     # Load last 20 messages
     docs = (
-        history_ref
-        .order_by("timestamp")
-        .limit_to_last(20)
-        .stream()
+    history_ref
+    .order_by(
+        "timestamp",
+        direction=firestore.Query.DESCENDING
+    )
+    .limit(20)
+    .get()
     )
 
     messages = [

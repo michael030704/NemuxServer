@@ -117,49 +117,6 @@ def chat(req: UserMessage):
         "timestamp": firestore.SERVER_TIMESTAMP
     })
 
-    # ------------------------------------------------
-    # Detect Image Requests
-    # ------------------------------------------------
-
-    lower = req.message.lower()
-
-    image_keywords = [
-
-        "draw",
-        "generate image",
-        "create image",
-        "make image",
-        "image of",
-        "picture of",
-        "photo of",
-        "illustration of",
-
-    ]
-
-    if any(lower.startswith(word) for word in image_keywords):
-
-        prompt = quote(req.message)
-
-        image_url = (
-            f"https://image.pollinations.ai/prompt/{prompt}"
-            "?model=flux"
-            "&width=1024"
-            "&height=1024"
-            "&nologo=true"
-        )
-
-        history_ref.add({
-            "role": "assistant",
-            "text": image_url,
-            "timestamp": firestore.SERVER_TIMESTAMP
-        })
-
-        return JSONResponse(
-            content={
-                "type": "image",
-                "image": image_url
-            }
-        )
 
     # ------------------------------------------------
     # Load Conversation
@@ -268,3 +225,55 @@ def chat(req: UserMessage):
             detail=str(e)
 
         )
+    # ----------------------------------------------------
+# Image Generator
+# ----------------------------------------------------
+
+@app.post("/image")
+def generate_image(req: UserMessage):
+
+    prompt = req.message.strip()
+
+    prefixes = [
+        "generate image of",
+        "generate an image of",
+        "create image of",
+        "create an image of",
+        "make image of",
+        "draw",
+        "generate",
+        "create",
+        "make",
+        "image of",
+        "picture of",
+        "photo of",
+        "illustration of",
+        "paint",
+        "render",
+        "design",
+        "wallpaper"
+    ]
+
+    lower = prompt.lower()
+
+    for p in prefixes:
+        if lower.startswith(p):
+            prompt = prompt[len(p):].strip()
+            break
+
+    prompt = quote(prompt)
+
+    image_url = (
+        f"https://image.pollinations.ai/prompt/{prompt}"
+        "?model=flux"
+        "&width=1024"
+        "&height=1024"
+        "&nologo=true"
+    )
+
+    return JSONResponse(
+        content={
+            "type": "image",
+            "image": image_url
+        }
+    )
